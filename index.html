@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Code Visualizer</title>
+  </head>
+  <body>
+    <header>
+      <h1>Code Visualizer</h1>
+      <p>Paste code, run it, and watch how it works.</p>
+    </header>
+
+    <main>
+      <section class="panel">
+        <h2>Code</h2>
+        <textarea id="code" spellcheck="false">stack = []
+stack.append(10)
+stack.append(20)
+stack.append(30)
+stack.pop()
+print(stack)</textarea>
+        <button id="run">Run</button>
+      </section>
+
+      <section class="panel">
+        <h2>Output</h2>
+        <pre id="output">Nothing run yet.</pre>
+      </section>
+
+      <section class="panel wide">
+        <h2>Visualization</h2>
+        <div id="viz"></div>
+      </section>
+    </main>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
