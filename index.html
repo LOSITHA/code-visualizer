@@ -6,34 +6,52 @@
     <title>Code Visualizer</title>
   </head>
   <body>
-    <header>
-      <h1>Code Visualizer</h1>
-      <p>Paste code, run it, and watch how it works.</p>
-    </header>
+    <div class="app">
 
-    <main>
-      <section class="panel">
-        <h2>Code</h2>
-        <textarea id="code" spellcheck="false">stack = []
+      <section class="window editor">
+        <div class="titlebar">
+          <div class="dots"><span></span><span></span><span></span></div>
+          <div class="title">untitled.py</div>
+          <button id="run" title="Run (F5 or Ctrl+Enter)">Run (F5)</button>
+        </div>
+        <div class="menubar">
+          <span>File</span><span>Edit</span><span>Format</span>
+          <span>Run</span><span>Options</span><span>Help</span>
+        </div>
+        <div class="editor-body">
+          <pre id="gutter" class="gutter" aria-hidden="true">1</pre>
+          <textarea id="code" spellcheck="false" wrap="off" autofocus>stack = []
 stack.append(10)
 stack.append(20)
 stack.append(30)
 stack.pop()
 print(stack)</textarea>
-        <button id="run">Run</button>
+        </div>
+        <div class="statusbar">
+          <span id="pos">Ln 1, Col 0</span>
+          <span>Python</span>
+        </div>
       </section>
 
-      <section class="panel">
-        <h2>Output</h2>
-        <pre id="output">Nothing run yet.</pre>
-      </section>
+      <div class="right">
+        <section class="window output-win">
+          <div class="titlebar">
+            <div class="dots"><span></span><span></span><span></span></div>
+            <div class="title">Output</div>
+          </div>
+          <pre id="output">Press Run to execute your code.</pre>
+        </section>
 
-      <section class="panel wide">
-        <h2>Visualization</h2>
-        <div id="viz"></div>
-      </section>
-    </main>
+        <section class="window viz-win">
+          <div class="titlebar">
+            <div class="dots"><span></span><span></span><span></span></div>
+            <div class="title">Visualization</div>
+          </div>
+          <div id="viz"></div>
+        </section>
+      </div>
 
+    </div>
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>
