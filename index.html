@@ -19,6 +19,7 @@
           <span>Run</span><span>Options</span><span>Help</span>
         </div>
         <div class="editor-body">
+          <div id="linehl" class="linehl"></div>
           <pre id="gutter" class="gutter" aria-hidden="true">1</pre>
           <textarea id="code" spellcheck="false" wrap="off" autofocus>stack = []
 stack.append(10)
@@ -46,6 +47,18 @@ print(stack)</textarea>
           <div class="titlebar">
             <div class="dots"><span></span><span></span><span></span></div>
             <div class="title">Visualization</div>
+          </div>
+          <div class="controls">
+            <button id="prev" disabled>&larr; Prev</button>
+            <button id="play" disabled>Play</button>
+            <button id="next" disabled>Next &rarr;</button>
+            <input id="slider" type="range" min="0" max="0" value="0" disabled />
+            <span id="step-label">No steps yet</span>
+            <select id="speed" title="Playback speed">
+              <option value="1200">Slow</option>
+              <option value="600" selected>Normal</option>
+              <option value="250">Fast</option>
+            </select>
           </div>
           <div id="viz"></div>
         </section>

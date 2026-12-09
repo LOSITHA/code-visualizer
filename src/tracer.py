@@ -56,8 +56,10 @@ def snap(v, depth=0, seen=()):
     if isinstance(v, (types.FunctionType, types.BuiltinFunctionType,
                       types.MethodType, types.ModuleType, type)):
         return {"t": "func", "v": getattr(v, "__name__", "?")}
-    if id(v) in seen or depth >= MAX_DEPTH:
-        return {"t": "ref", "v": "..."}
+    if id(v) in seen:
+        return {"t": "ref", "v": "cycle"}  # the structure points back at itself
+    if depth >= MAX_DEPTH or len(seen) > 60:
+        return {"t": "ref", "v": "..."}    # too deep to draw
     seen = seen + (id(v),)
     try:
         if isinstance(v, (list, tuple, set, frozenset, deque)):
@@ -85,7 +87,9 @@ def snap(v, depth=0, seen=()):
                               for k, x in items[:MAX_ITEMS]],
                     "more": max(0, len(items) - MAX_ITEMS)}
         if hasattr(v, "__dict__"):
-            fields = [[k, snap(x, depth + 1, seen)]
+            # a node pointing at another node of the same class (linked list)
+            # does not count as "deeper", so long chains can be drawn
+            fields = [[k, snap(x, depth if type(x) is t else depth + 1, seen)]
                       for k, x in list(vars(v).items())[:MAX_ITEMS]
                       if not k.startswith("__")]
             return {"t": "obj", "cls": t.__name__, "fields": fields}

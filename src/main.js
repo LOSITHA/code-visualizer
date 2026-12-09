@@ -1,13 +1,41 @@
 import './style.css'
+import tracerSource from './tracer.py?raw'
 
-const code = document.getElementById('code')
-const gutter = document.getElementById('gutter')
-const pos = document.getElementById('pos')
-const runBtn = document.getElementById('run')
-const output = document.getElementById('output')
-const viz = document.getElementById('viz')
+const MAX_STEPS = 2000  // a program that runs longer than this is stopped
 
-// Line numbers on the left of the editor
+const $ = (id) => document.getElementById(id)
+const code = $('code')
+const gutter = $('gutter')
+const linehl = $('linehl')
+const pos = $('pos')
+const runBtn = $('run')
+const output = $('output')
+const viz = $('viz')
+const prevBtn = $('prev')
+const playBtn = $('play')
+const nextBtn = $('next')
+const slider = $('slider')
+const stepLabel = $('step-label')
+const speedSel = $('speed')
+
+let pyodide = null   // the Python runtime, filled in once it has loaded
+let running = false  // true while the program is being traced
+let trace = null     // { steps, output, error, truncated } from tracer.py
+let stepIdx = 0      // which step is on screen
+let timer = null     // playback timer
+let hlLine = 0       // line currently highlighted in the editor
+const viewPref = new Map()  // variable name -> 'array' | 'stack' | 'queue' (chosen by the student)
+
+// small helper to build HTML elements
+function el(tag, cls, text) {
+  const e = document.createElement(tag)
+  if (cls) e.className = cls
+  if (text !== undefined) e.textContent = text
+  return e
+}
+
+// ---------- Editor helpers ----------
+
 function updateGutter() {
   const lines = code.value.split('\n').length
   let text = ''
@@ -16,43 +44,441 @@ function updateGutter() {
   gutter.scrollTop = code.scrollTop
 }
 
-// "Ln 3, Col 7" in the status bar
 function updatePos() {
   const before = code.value.slice(0, code.selectionStart).split('\n')
   pos.textContent = 'Ln ' + before.length + ', Col ' + before[before.length - 1].length
 }
 
-// Placeholder: draws a stack of numbers so we know the panel works.
-// In later phases this will be fed by real code execution.
-function drawStack(items) {
-  viz.innerHTML = ''
-  const wrap = document.createElement('div')
-  wrap.className = 'stack'
-  items.slice().reverse().forEach((value, i) => {
-    const cell = document.createElement('div')
-    cell.className = 'cell'
-    cell.style.animationDelay = (items.length - 1 - i) * 0.1 + 's'
-    cell.textContent = value
-    if (i === 0) {
-      const tag = document.createElement('span')
-      tag.className = 'tag'
-      tag.textContent = '<- top'
-      cell.appendChild(tag)
-    }
-    wrap.appendChild(cell)
-  })
-  viz.appendChild(wrap)
+// Draw the coloured bar behind the line that is currently executing
+function positionHighlight() {
+  if (!hlLine) { linehl.style.display = 'none'; return }
+  const cs = getComputedStyle(code)
+  const lh = parseFloat(cs.lineHeight)
+  const y = parseFloat(cs.paddingTop) + (hlLine - 1) * lh
+  linehl.style.display = 'block'
+  linehl.style.left = gutter.offsetWidth + 'px'
+  linehl.style.top = (y - code.scrollTop) + 'px'
+  linehl.style.height = lh + 'px'
 }
 
-function run() {
-  output.textContent = '>>> Running untitled.py\nSkeleton works! Real execution arrives in Phase 2.'
-  drawStack([10, 20, 30])
+function highlightLine(line) {
+  hlLine = line
+  const cs = getComputedStyle(code)
+  const lh = parseFloat(cs.lineHeight)
+  const y = parseFloat(cs.paddingTop) + (line - 1) * lh
+  // scroll the editor if the line is out of view
+  if (y < code.scrollTop || y + lh > code.scrollTop + code.clientHeight) {
+    code.scrollTop = Math.max(0, y - code.clientHeight / 2)
+  }
+  positionHighlight()
 }
+
+// ---------- Python runtime (Pyodide) ----------
+
+async function initPython() {
+  runBtn.disabled = true
+  runBtn.textContent = 'Loading...'
+  output.textContent = 'Loading Python (about 10 MB, first visit only)...'
+  try {
+    pyodide = await loadPyodide()
+    pyodide.runPython(tracerSource)  // defines run_traced() from tracer.py
+    const version = pyodide.runPython('import sys; sys.version.split()[0]')
+    output.textContent = 'Python ' + version + ' is ready. Press Run (F5).'
+    runBtn.textContent = 'Run (F5)'
+    runBtn.disabled = false
+  } catch (err) {
+    output.textContent = 'Could not load Python. Check your internet connection and refresh.\n\n' + err
+    runBtn.textContent = 'Unavailable'
+  }
+}
+
+// ---------- Drawing values ----------
+
+function renderValue(v) {
+  if (v.t === 'list' || v.t === 'tuple' || v.t === 'set' || v.t === 'deque') return renderSeq(v)
+  if (v.t === 'dict') return renderDict(v)
+  if (v.t === 'obj') return isLinkedNode(v) ? renderLinked(v) : renderObj(v)
+  let text = v.v
+  if (v.t === 'str') text = "'" + v.v + "'"
+  if (v.t === 'func') text = 'function ' + v.v
+  return el('span', 'scalar t-' + v.t, text)
+}
+
+// list / tuple / set / deque: a row of boxes with index numbers underneath
+function renderSeq(v) {
+  const box = el('div', 'seq k-' + v.t)
+  box.appendChild(el('div', 'kind', v.t))
+  const row = el('div', 'cells')
+  if (v.items.length === 0) row.appendChild(el('div', 'cell empty', 'empty'))
+  v.items.forEach((item, i) => {
+    const cell = el('div', 'cell')
+    cell.appendChild(renderValue(item))
+    if (v.t !== 'set') cell.appendChild(el('div', 'idx', String(i)))
+    row.appendChild(cell)
+  })
+  if (v.more > 0) row.appendChild(el('div', 'cell more', '+' + v.more + ' more'))
+  box.appendChild(row)
+  return box
+}
+
+// dict: key -> value rows
+function renderDict(v) {
+  const box = el('div', 'pairs')
+  box.appendChild(el('div', 'kind', 'dict'))
+  if (v.items.length === 0) box.appendChild(el('div', 'cell empty', 'empty'))
+  v.items.forEach(([k, val]) => {
+    const row = el('div', 'prow')
+    const key = el('div', 'pkey')
+    key.appendChild(renderValue(k))
+    const value = el('div', 'pval')
+    value.appendChild(renderValue(val))
+    row.append(key, value)
+    box.appendChild(row)
+  })
+  if (v.more > 0) box.appendChild(el('div', 'cell more', '+' + v.more + ' more'))
+  return box
+}
+
+// instance of a class: field -> value rows
+function renderObj(v) {
+  const box = el('div', 'pairs obj')
+  box.appendChild(el('div', 'kind', v.cls))
+  v.fields.forEach(([name, val]) => {
+    const row = el('div', 'prow')
+    row.appendChild(el('div', 'pkey', name))
+    const value = el('div', 'pval')
+    value.appendChild(renderValue(val))
+    row.appendChild(value)
+    box.appendChild(row)
+  })
+  return box
+}
+
+
+// ---------- Stacks, queues and linked lists ----------
+
+// short text for a value, used in the push/pop badges
+function shortText(v) {
+  if (v.t === 'str') return "'" + v.v + "'"
+  if (v.t === 'list' || v.t === 'tuple' || v.t === 'deque') return '[...]'
+  if (v.t === 'dict') return '{...}'
+  if (v.t === 'set') return '{...}'
+  if (v.t === 'obj') return v.cls
+  return v.v
+}
+
+// Compare a list with its previous step and say what was done to it
+function listOp(prevV, curV, view) {
+  if (!prevV || !curV || !prevV.items || !curV.items) return ''
+  const a = prevV.items.map((x) => JSON.stringify(x))
+  const b = curV.items.map((x) => JSON.stringify(x))
+  const same = (x, y) => x.length === y.length && x.every((s, i) => s === y[i])
+  const lastOf = (v) => shortText(v.items[v.items.length - 1])
+  if (b.length === a.length + 1 && same(a, b.slice(0, -1))) {
+    return (view === 'stack' ? 'push ' : 'enqueue ') + lastOf(curV)
+  }
+  if (b.length === a.length - 1 && same(b, a.slice(0, -1))) {
+    return (view === 'stack' ? 'pop ' : 'remove from rear ') + lastOf(prevV)
+  }
+  if (b.length === a.length - 1 && same(b, a.slice(1))) {
+    return (view === 'queue' ? 'dequeue ' : 'remove first ') + shortText(prevV.items[0])
+  }
+  if (b.length === a.length + 1 && same(a, b.slice(1))) {
+    return 'insert at front ' + shortText(curV.items[0])
+  }
+  return ''
+}
+
+// A variable called "stack" is drawn as a stack, "queue" or a deque as a queue
+function defaultView(name, v) {
+  if (v.t === 'deque') return 'queue'
+  if (/stack/i.test(name)) return 'stack'
+  if (/queue|^q$/i.test(name)) return 'queue'
+  return 'array'
+}
+
+// Array / Stack / Queue buttons above a list
+function renderTabs(name, view) {
+  const tabs = el('div', 'viewtabs')
+  ;['array', 'stack', 'queue'].forEach((kind) => {
+    const b = el('button', kind === view ? 'active' : '', kind)
+    b.addEventListener('click', () => {
+      viewPref.set(name, kind)
+      if (trace) renderFrames(stepIdx)
+    })
+    tabs.appendChild(b)
+  })
+  return tabs
+}
+
+// Top-level variable: lists and deques get the view buttons, the rest is drawn as before
+function renderTop(name, val, prevVal) {
+  if (val.t !== 'list' && val.t !== 'deque') return renderValue(val)
+  const view = viewPref.get(name) || defaultView(name, val)
+  const wrap = el('div', 'viewwrap')
+  wrap.appendChild(renderTabs(name, view))
+  if (view === 'stack') wrap.appendChild(renderStack(val, prevVal))
+  else if (view === 'queue') wrap.appendChild(renderQueue(val, prevVal))
+  else wrap.appendChild(renderSeq(val))
+  return wrap
+}
+
+function viewHead(label, op) {
+  const head = el('div', 'viewhead')
+  head.appendChild(el('span', 'kind', label))
+  if (op) head.appendChild(el('span', 'op', op))
+  return head
+}
+
+// Stack: boxes piled up, the last item is the top
+function renderStack(v, prevV) {
+  const box = el('div', 'stackview')
+  box.appendChild(viewHead('stack', listOp(prevV, v, 'stack')))
+  const col = el('div', 'scol')
+  if (v.more > 0) col.appendChild(el('div', 'sitem more', '+' + v.more + ' more (top not shown)'))
+  if (v.items.length === 0) col.appendChild(el('div', 'sitem empty', '(empty)'))
+  for (let i = v.items.length - 1; i >= 0; i--) {
+    const isTop = i === v.items.length - 1 && v.more === 0
+    const item = el('div', 'sitem' + (isTop ? ' top' : ''))
+    item.appendChild(renderValue(v.items[i]))
+    if (isTop) item.appendChild(el('span', 'toptag', 'top'))
+    col.appendChild(item)
+  }
+  box.appendChild(col)
+  return box
+}
+
+// Queue: a tube, items leave from the front (index 0) and join at the rear
+function renderQueue(v, prevV) {
+  const box = el('div', 'queueview')
+  box.appendChild(viewHead(v.t === 'deque' ? 'deque' : 'queue', listOp(prevV, v, 'queue')))
+  const row = el('div', 'qrow')
+  if (v.items.length === 0) row.appendChild(el('div', 'qitem empty', '(empty)'))
+  v.items.forEach((item, i) => {
+    const cell = el('div', 'qitem')
+    cell.appendChild(renderValue(item))
+    const tag = i === 0 && i === v.items.length - 1 ? 'front / rear'
+      : i === 0 ? 'front' : i === v.items.length - 1 && v.more === 0 ? 'rear' : ''
+    cell.appendChild(el('div', 'qtag', tag))
+    row.appendChild(cell)
+  })
+  if (v.more > 0) row.appendChild(el('div', 'qitem more', '+' + v.more + ' more'))
+  box.appendChild(row)
+  return box
+}
+
+// A node with a "next" field is drawn as a linked list: [data | o] -> [data | o] -> None
+function nextFieldIndex(v) {
+  return v.fields.findIndex(([n]) => /^(next|nxt|link)$/i.test(n))
+}
+function isLinkedNode(v) {
+  return v.t === 'obj' && nextFieldIndex(v) >= 0
+}
+function isPointerField(node, name, val) {
+  return (val.t === 'obj' && val.cls === node.cls) || /^(next|nxt|link|prev|previous)$/i.test(name)
+}
+
+function renderLinked(v) {
+  const wrap = el('div', 'll')
+  wrap.appendChild(el('div', 'kind', v.cls + ' - linked list'))
+  const row = el('div', 'llrow')
+  let node = v
+  let count = 0
+  let finished = false
+  while (!finished && count++ < 40) {
+    const ni = nextFieldIndex(node)
+    const box = el('div', 'llnode')
+    const data = el('div', 'lldata')
+    node.fields.forEach(([name, val]) => {
+      if (isPointerField(node, name, val)) return
+      const f = el('div', 'llfield')
+      f.appendChild(el('div', 'llname', name))
+      f.appendChild(renderValue(val))
+      data.appendChild(f)
+    })
+    box.appendChild(data)
+    box.appendChild(el('div', 'llptr'))
+    row.appendChild(box)
+    row.appendChild(el('div', 'llarrow'))
+
+    const nx = node.fields[ni][1]
+    if (nx.t === 'obj' && nx.cls === v.cls && isLinkedNode(nx)) {
+      node = nx
+    } else {
+      if (nx.t === 'none') row.appendChild(el('div', 'llend', 'None'))
+      else if (nx.t === 'ref') row.appendChild(el('div', 'llend', nx.v === 'cycle' ? '(cycle)' : '...'))
+      else row.appendChild(renderValue(nx))
+      finished = true
+    }
+  }
+  if (!finished) row.appendChild(el('div', 'llend', '...'))
+  wrap.appendChild(row)
+  return wrap
+}
+
+// ---------- Showing one step ----------
+
+function fullOutput() {
+  let text = trace.output
+  if (trace.error) text += (text && !text.endsWith('\n') ? '\n' : '') + trace.error
+  if (trace.truncated) {
+    text += (text && !text.endsWith('\n') ? '\n' : '') +
+      '[Stopped: the program ran for more than ' + MAX_STEPS + ' steps]'
+  }
+  return text || '(the program finished with no output)'
+}
+
+function renderFrames(i) {
+  const step = trace.steps[i]
+  const prev = i > 0 ? trace.steps[i - 1] : null
+  viz.innerHTML = ''
+  let currentEl = null
+
+  step.frames.forEach((fr, k) => {
+    const isCurrent = k === step.frames.length - 1
+    const card = el('div', 'frame' + (isCurrent ? ' current' : ''))
+    card.appendChild(el('div', 'frame-title', fr.name === '<module>' ? 'Global variables' : fr.name + '()'))
+
+    // which variables changed since the previous step?
+    const pf = prev && prev.frames[k] && prev.frames[k].name === fr.name ? prev.frames[k] : null
+    const before = {}
+    const prevVal = {}
+    if (pf) pf.vars.forEach(([n, v]) => { before[n] = JSON.stringify(v); prevVal[n] = v })
+
+    if (fr.vars.length === 0) card.appendChild(el('div', 'muted', '(no variables yet)'))
+    fr.vars.forEach(([name, val]) => {
+      const changed = !pf || before[name] !== JSON.stringify(val)
+      const row = el('div', 'var' + (changed ? ' changed' : ''))
+      row.appendChild(el('div', 'vname', name))
+      const value = el('div', 'vval')
+      value.appendChild(renderTop(name, val, prevVal[name]))
+      row.appendChild(value)
+      card.appendChild(row)
+    })
+
+    if (isCurrent && step.event === 'return') {
+      const ret = el('div', 'var changed retrow')
+      ret.appendChild(el('div', 'vname', 'returns'))
+      const value = el('div', 'vval')
+      value.appendChild(renderValue(step.ret))
+      ret.appendChild(value)
+      card.appendChild(ret)
+    }
+
+    viz.appendChild(card)
+    if (isCurrent) currentEl = card
+  })
+  if (currentEl) currentEl.scrollIntoView({ block: 'nearest' })
+}
+
+function showStep(i) {
+  const n = trace.steps.length
+  stepIdx = Math.max(0, Math.min(n - 1, i))
+  const step = trace.steps[stepIdx]
+  const last = stepIdx === n - 1
+
+  slider.value = stepIdx
+  stepLabel.textContent = 'Step ' + (stepIdx + 1) + ' of ' + n +
+    (step.event === 'end' ? ' - program finished' : ' - line ' + step.line) +
+    (step.event === 'return' ? ' (returning)' : '')
+  prevBtn.disabled = stepIdx === 0
+  nextBtn.disabled = last
+
+  if (step.event === 'end') { hlLine = 0; positionHighlight() } else highlightLine(step.line)
+  output.textContent = last ? fullOutput() : trace.output.slice(0, step.out)
+  renderFrames(stepIdx)
+}
+
+// ---------- Playback ----------
+
+function stopPlay() {
+  clearTimeout(timer)
+  timer = null
+  playBtn.textContent = 'Play'
+}
+
+function play() {
+  if (!trace || trace.steps.length === 0) return
+  if (stepIdx >= trace.steps.length - 1) showStep(0)  // replay from the start
+  playBtn.textContent = 'Pause'
+  const tick = () => {
+    if (stepIdx >= trace.steps.length - 1) { stopPlay(); return }
+    showStep(stepIdx + 1)
+    timer = setTimeout(tick, Number(speedSel.value))
+  }
+  timer = setTimeout(tick, Number(speedSel.value))
+}
+
+function setControls(enabled) {
+  playBtn.disabled = !enabled
+  slider.disabled = !enabled
+  prevBtn.disabled = !enabled
+  nextBtn.disabled = !enabled
+}
+
+// Forget the current trace (used when the student edits the code)
+function clearTrace() {
+  stopPlay()
+  trace = null
+  hlLine = 0
+  positionHighlight()
+  setControls(false)
+  slider.max = 0
+  slider.value = 0
+  stepLabel.textContent = 'No steps yet'
+  viz.innerHTML = ''
+}
+
+// ---------- Running the program ----------
+
+function run() {
+  if (!pyodide || running) return
+  running = true
+  runBtn.disabled = true
+  viewPref.clear()  // each new run starts with the automatic Array/Stack/Queue choice
+  clearTrace()
+
+  try {
+    trace = JSON.parse(pyodide.globals.get('run_traced')(code.value, MAX_STEPS))
+  } catch (err) {
+    trace = null
+    output.textContent = 'Internal error: ' + err
+    running = false
+    runBtn.disabled = false
+    return
+  }
+
+  running = false
+  runBtn.disabled = false
+
+  if (trace.steps.length === 0 || (trace.steps.length === 1 && trace.steps[0].event === 'end')) {
+    output.textContent = fullOutput()
+    viz.innerHTML = '<div class="viz-note">Nothing to visualize.</div>'
+    trace = null
+    return
+  }
+
+  slider.max = trace.steps.length - 1
+  setControls(true)
+  showStep(0)
+  play()  // start the animation automatically
+}
+
+// ---------- Events ----------
 
 runBtn.addEventListener('click', run)
 
-code.addEventListener('input', () => { updateGutter(); updatePos() })
-code.addEventListener('scroll', () => { gutter.scrollTop = code.scrollTop })
+prevBtn.addEventListener('click', () => { stopPlay(); showStep(stepIdx - 1) })
+nextBtn.addEventListener('click', () => { stopPlay(); showStep(stepIdx + 1) })
+playBtn.addEventListener('click', () => { timer ? stopPlay() : play() })
+slider.addEventListener('input', () => { stopPlay(); showStep(Number(slider.value)) })
+
+code.addEventListener('input', () => {
+  updateGutter()
+  updatePos()
+  if (trace) clearTrace()  // the old trace no longer matches the code
+})
+code.addEventListener('scroll', () => { gutter.scrollTop = code.scrollTop; positionHighlight() })
 code.addEventListener('keyup', updatePos)
 code.addEventListener('click', updatePos)
 
@@ -66,6 +492,7 @@ code.addEventListener('keydown', (e) => {
     code.selectionStart = code.selectionEnd = s + 4
     updateGutter()
     updatePos()
+    if (trace) clearTrace()
   }
   // F5 (same as IDLE) or Ctrl+Enter runs the code
   if (e.key === 'F5' || (e.ctrlKey && e.key === 'Enter')) {
@@ -76,3 +503,4 @@ code.addEventListener('keydown', (e) => {
 
 updateGutter()
 updatePos()
+initPython()
