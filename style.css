@@ -45,3 +45,11 @@ pre { min-height: 220px; margin: 0; white-space: pre-wrap; }
   margin-top: -2px;
   background: #0f172a;
 }
+
+/* Message shown in the visualization panel until Phase 3 */
+.viz-note {
+  margin: auto;
+  color: var(--plum);
+  font-style: italic;
+  text-align: center;
+}
