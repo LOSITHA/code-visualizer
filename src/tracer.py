@@ -40,6 +40,12 @@ class Out:
         return False
 
 
+def no_input(prompt=""):
+    """input() cannot pause a traced program, so explain it instead of hanging."""
+    raise RuntimeError("input() is not supported in this visualizer - "
+                       "put the values in variables instead")
+
+
 def snap(v, depth=0, seen=()):
     """Turn any Python value into plain data that JSON (and our drawing code) understands."""
     t = type(v)
@@ -168,7 +174,7 @@ def run_traced(source, max_steps=2000):
         except SyntaxError as e:
             error = "".join(traceback.format_exception_only(type(e), e)).rstrip()
         else:
-            ns = {"__name__": "__main__"}
+            ns = {"__name__": "__main__", "input": no_input}
             sys.settrace(tracer)
             try:
                 exec(compiled, ns)
@@ -177,10 +183,11 @@ def run_traced(source, max_steps=2000):
             except SystemExit:
                 pass
             except BaseException as e:
-                tb = e.__traceback__
-                while tb is not None and tb.tb_frame.f_code.co_filename != FILENAME:
-                    tb = tb.tb_next  # drop our own internal frames
-                error = "".join(traceback.format_exception(type(e), e, tb)).rstrip()
+                # show only the student's own lines, not our internal helper frames
+                te = traceback.TracebackException.from_exception(e)
+                te.stack = traceback.StackSummary.from_list(
+                    [f for f in te.stack if f.filename == FILENAME])
+                error = "".join(te.format()).rstrip()
             finally:
                 sys.settrace(None)
     finally:

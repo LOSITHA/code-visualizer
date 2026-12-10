@@ -1,7 +1,9 @@
 import './style.css'
 import tracerSource from './tracer.py?raw'
+import { EXAMPLES } from './examples.js'
 
-const MAX_STEPS = 2000  // a program that runs longer than this is stopped
+const MAX_STEPS = 2000        // a program that runs more than this many lines is stopped
+const RUN_TIMEOUT_MS = 10000  // a program that runs longer than this many milliseconds is stopped
 
 const $ = (id) => document.getElementById(id)
 const code = $('code')
@@ -9,6 +11,8 @@ const gutter = $('gutter')
 const linehl = $('linehl')
 const pos = $('pos')
 const runBtn = $('run')
+const stopBtn = $('stop')
+const examplesSel = $('examples')
 const output = $('output')
 const viz = $('viz')
 const prevBtn = $('prev')
@@ -18,8 +22,11 @@ const slider = $('slider')
 const stepLabel = $('step-label')
 const speedSel = $('speed')
 
-let pyodide = null   // the Python runtime, filled in once it has loaded
-let running = false  // true while the program is being traced
+let worker = null     // the background thread that runs Python
+let state = 'loading'  // 'loading' (Python starting) | 'idle' (ready) | 'running'
+let runTimer = null  // stops programs that run too long
+let runSource = ''   // the code that was sent to the worker
+let restartNote = '' // message to keep on screen while Python restarts
 let trace = null     // { steps, output, error, truncated } from tracer.py
 let stepIdx = 0      // which step is on screen
 let timer = null     // playback timer
@@ -73,23 +80,60 @@ function highlightLine(line) {
   positionHighlight()
 }
 
-// ---------- Python runtime (Pyodide) ----------
+// ---------- Python runtime (runs in a Web Worker) ----------
 
-async function initPython() {
-  runBtn.disabled = true
-  runBtn.textContent = 'Loading...'
-  output.textContent = 'Loading Python (about 10 MB, first visit only)...'
-  try {
-    pyodide = await loadPyodide()
-    pyodide.runPython(tracerSource)  // defines run_traced() from tracer.py
-    const version = pyodide.runPython('import sys; sys.version.split()[0]')
-    output.textContent = 'Python ' + version + ' is ready. Press Run (F5).'
-    runBtn.textContent = 'Run (F5)'
-    runBtn.disabled = false
-  } catch (err) {
-    output.textContent = 'Could not load Python. Check your internet connection and refresh.\n\n' + err
+// The three states of the Run / Stop buttons
+function setState(next) {
+  state = next
+  runBtn.disabled = next !== 'idle'
+  runBtn.textContent = next === 'loading' ? 'Loading...' : next === 'running' ? 'Running...' : 'Run (F5)'
+  stopBtn.hidden = next !== 'running'
+}
+
+// Python runs in a separate thread (public/worker.js), so a slow program
+// can never freeze the page, and the Stop button can always end it.
+function startWorker() {
+  setState('loading')
+  if (!restartNote) output.textContent = 'Loading Python (about 10 MB, first visit only)...'
+  worker = new Worker(import.meta.env.BASE_URL + 'worker.js', { type: 'module' })
+  worker.onmessage = (e) => handleWorkerMessage(e.data)
+  worker.onerror = (e) => {
+    output.textContent = 'Could not load Python. Check your internet connection and refresh.\n\n' + (e.message || '')
     runBtn.textContent = 'Unavailable'
   }
+  worker.postMessage({ type: 'init', tracer: tracerSource })
+}
+
+function handleWorkerMessage(msg) {
+  if (msg.type === 'ready') {
+    setState('idle')
+    output.textContent = restartNote
+      ? restartNote + '\n\nPython restarted. Press Run (F5).'
+      : 'Python ' + msg.version + ' is ready. Press Run (F5).'
+    restartNote = ''
+  } else if (msg.type === 'result') {
+    finishRun(msg.result)
+  } else if (msg.type === 'error') {
+    clearTimeout(runTimer)
+    if (msg.phase === 'init') {
+      output.textContent = 'Could not load Python.\n\n' + msg.message
+      runBtn.textContent = 'Unavailable'
+    } else {
+      output.textContent = 'Internal error: ' + msg.message
+      setState('idle')
+    }
+  }
+}
+
+// Stop the program: end the worker thread and start a fresh one
+function stopRun(message) {
+  clearTimeout(runTimer)
+  worker.terminate()
+  restartNote = message
+  output.textContent = message + '\n\nRestarting Python...'
+  clearTrace()
+  viz.innerHTML = '<div class="viz-note">The run was stopped.</div>'
+  startWorker()
 }
 
 // ---------- Drawing values ----------
@@ -432,24 +476,29 @@ function clearTrace() {
 // ---------- Running the program ----------
 
 function run() {
-  if (!pyodide || running) return
-  running = true
-  runBtn.disabled = true
+  if (state !== 'idle') return
   viewPref.clear()  // each new run starts with the automatic Array/Stack/Queue choice
   clearTrace()
+  setState('running')
+  output.textContent = 'Running...'
+  runSource = code.value
+  runTimer = setTimeout(() => {
+    stopRun('[Stopped: the program ran for more than ' + RUN_TIMEOUT_MS / 1000 + ' seconds]')
+  }, RUN_TIMEOUT_MS)
+  worker.postMessage({ type: 'run', code: runSource, maxSteps: MAX_STEPS })
+}
 
-  try {
-    trace = JSON.parse(pyodide.globals.get('run_traced')(code.value, MAX_STEPS))
-  } catch (err) {
-    trace = null
-    output.textContent = 'Internal error: ' + err
-    running = false
-    runBtn.disabled = false
+// The worker has finished tracing: show the result
+function finishRun(json) {
+  clearTimeout(runTimer)
+  setState('idle')
+
+  if (code.value !== runSource) {
+    output.textContent = '(the code changed while it was running - press Run again)'
     return
   }
 
-  running = false
-  runBtn.disabled = false
+  trace = JSON.parse(json)
 
   if (trace.steps.length === 0 || (trace.steps.length === 1 && trace.steps[0].event === 'end')) {
     output.textContent = fullOutput()
@@ -467,6 +516,27 @@ function run() {
 // ---------- Events ----------
 
 runBtn.addEventListener('click', run)
+stopBtn.addEventListener('click', () => stopRun('[Stopped by you]'))
+
+// Fill the Examples menu and load the chosen program into the editor
+EXAMPLES.forEach((ex, i) => {
+  const option = document.createElement('option')
+  option.value = String(i)
+  option.textContent = ex.name
+  examplesSel.appendChild(option)
+})
+examplesSel.addEventListener('change', () => {
+  const ex = EXAMPLES[Number(examplesSel.value)]
+  examplesSel.value = ''
+  if (!ex) return
+  code.value = ex.code
+  code.scrollTop = 0
+  updateGutter()
+  updatePos()
+  clearTrace()
+  if (state === 'idle') output.textContent = 'Example loaded. Press Run (F5).'
+  code.focus()
+})
 
 prevBtn.addEventListener('click', () => { stopPlay(); showStep(stepIdx - 1) })
 nextBtn.addEventListener('click', () => { stopPlay(); showStep(stepIdx + 1) })
@@ -503,4 +573,4 @@ code.addEventListener('keydown', (e) => {
 
 updateGutter()
 updatePos()
-initPython()
+startWorker()

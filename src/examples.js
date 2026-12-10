@@ -1,0 +1,94 @@
+// Example programs shown in the "Examples" menu.
+export const EXAMPLES = [
+  {
+    name: 'Stack: push and pop',
+    code: `stack = []
+stack.append(10)
+stack.append(20)
+stack.append(30)
+print("top is", stack[-1])
+stack.pop()
+stack.pop()
+print(stack)`,
+  },
+  {
+    name: 'Queue: enqueue and dequeue',
+    code: `from collections import deque
+
+queue = deque()
+queue.append("A")
+queue.append("B")
+queue.append("C")
+print(queue.popleft())
+queue.append("D")
+print(list(queue))`,
+  },
+  {
+    name: 'Linked list',
+    code: `class Node:
+    def __init__(self, val):
+        self.val = val
+        self.next = None
+
+head = Node(1)
+head.next = Node(2)
+head.next.next = Node(3)
+
+cur = head
+while cur:
+    print(cur.val)
+    cur = cur.next`,
+  },
+  {
+    name: 'Recursion: factorial',
+    code: `def factorial(n):
+    if n <= 1:
+        return 1
+    return n * factorial(n - 1)
+
+print(factorial(4))`,
+  },
+  {
+    name: 'Bubble sort',
+    code: `nums = [5, 2, 4, 1]
+n = len(nums)
+for i in range(n):
+    for j in range(n - i - 1):
+        if nums[j] > nums[j + 1]:
+            nums[j], nums[j + 1] = nums[j + 1], nums[j]
+print(nums)`,
+  },
+  {
+    name: 'Binary search',
+    code: `def binary_search(items, target):
+    low = 0
+    high = len(items) - 1
+    while low <= high:
+        mid = (low + high) // 2
+        if items[mid] == target:
+            return mid
+        elif items[mid] < target:
+            low = mid + 1
+        else:
+            high = mid - 1
+    return -1
+
+data = [2, 5, 8, 12, 16, 23]
+print(binary_search(data, 12))`,
+  },
+  {
+    name: 'Dictionary: word count',
+    code: `text = "to be or not to be"
+counts = {}
+for word in text.split():
+    counts[word] = counts.get(word, 0) + 1
+print(counts)`,
+  },
+  {
+    name: 'Fibonacci list',
+    code: `fib = [0, 1]
+for i in range(2, 8):
+    fib.append(fib[i - 1] + fib[i - 2])
+print(fib)`,
+  },
+]

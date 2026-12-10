@@ -471,3 +471,30 @@ body {
   border-right: 0;
 }
 .llend { margin-left: 6px; font-family: Consolas, 'Courier New', monospace; font-weight: 700; font-style: italic; color: var(--plum); opacity: 0.8; }
+
+
+/* ---------- Phase 5: examples menu and stop button ---------- */
+
+#examples {
+  background: var(--cream);
+  color: var(--plum);
+  border: 0;
+  border-radius: 8px;
+  padding: 5px 8px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  max-width: 170px;
+}
+#stop {
+  background: var(--lav);
+  color: var(--ink);
+  border: 0;
+  border-radius: 8px;
+  padding: 6px 14px;
+  font-weight: 700;
+  font-size: 13px;
+  cursor: pointer;
+}
+#stop:hover { background: var(--cream); }
+#stop[hidden] { display: none; }

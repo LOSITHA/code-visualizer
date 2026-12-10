@@ -12,6 +12,10 @@
         <div class="titlebar">
           <div class="dots"><span></span><span></span><span></span></div>
           <div class="title">untitled.py</div>
+          <select id="examples" title="Load an example program">
+            <option value="">Examples...</option>
+          </select>
+          <button id="stop" title="Stop the running program" hidden>Stop</button>
           <button id="run" title="Run (F5 or Ctrl+Enter)">Run (F5)</button>
         </div>
         <div class="menubar">
@@ -65,7 +69,6 @@ print(stack)</textarea>
       </div>
 
     </div>
-    <script src="https://cdn.jsdelivr.net/pyodide/v314.0.8/full/pyodide.js"></script>
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>
