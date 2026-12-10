@@ -13,6 +13,8 @@ const pos = $('pos')
 const runBtn = $('run')
 const stopBtn = $('stop')
 const examplesSel = $('examples')
+const inputBox = $('inputbox')
+const stdinEl = $('stdin')
 const output = $('output')
 const viz = $('viz')
 const prevBtn = $('prev')
@@ -26,6 +28,7 @@ let worker = null     // the background thread that runs Python
 let state = 'loading'  // 'loading' (Python starting) | 'idle' (ready) | 'running'
 let runTimer = null  // stops programs that run too long
 let runSource = ''   // the code that was sent to the worker
+let runStdin = ''    // the Input box text that was sent with it
 let restartNote = '' // message to keep on screen while Python restarts
 let trace = null     // { steps, output, error, truncated } from tracer.py
 let stepIdx = 0      // which step is on screen
@@ -54,6 +57,11 @@ function updateGutter() {
 function updatePos() {
   const before = code.value.slice(0, code.selectionStart).split('\n')
   pos.textContent = 'Ln ' + before.length + ', Col ' + before[before.length - 1].length
+}
+
+// Show the Input box only when the program asks for input
+function updateInputVisibility() {
+  inputBox.hidden = !/\binput\s*\(|sys\.stdin|\bstdin\b/.test(code.value)
 }
 
 // Draw the coloured bar behind the line that is currently executing
@@ -482,10 +490,11 @@ function run() {
   setState('running')
   output.textContent = 'Running...'
   runSource = code.value
+  runStdin = stdinEl.value
   runTimer = setTimeout(() => {
     stopRun('[Stopped: the program ran for more than ' + RUN_TIMEOUT_MS / 1000 + ' seconds]')
   }, RUN_TIMEOUT_MS)
-  worker.postMessage({ type: 'run', code: runSource, maxSteps: MAX_STEPS })
+  worker.postMessage({ type: 'run', code: runSource, maxSteps: MAX_STEPS, stdin: runStdin })
 }
 
 // The worker has finished tracing: show the result
@@ -493,7 +502,7 @@ function finishRun(json) {
   clearTimeout(runTimer)
   setState('idle')
 
-  if (code.value !== runSource) {
+  if (code.value !== runSource || stdinEl.value !== runStdin) {
     output.textContent = '(the code changed while it was running - press Run again)'
     return
   }
@@ -530,9 +539,11 @@ examplesSel.addEventListener('change', () => {
   examplesSel.value = ''
   if (!ex) return
   code.value = ex.code
+  stdinEl.value = ex.stdin || ''
   code.scrollTop = 0
   updateGutter()
   updatePos()
+  updateInputVisibility()
   clearTrace()
   if (state === 'idle') output.textContent = 'Example loaded. Press Run (F5).'
   code.focus()
@@ -546,8 +557,19 @@ slider.addEventListener('input', () => { stopPlay(); showStep(Number(slider.valu
 code.addEventListener('input', () => {
   updateGutter()
   updatePos()
+  updateInputVisibility()
   if (trace) clearTrace()  // the old trace no longer matches the code
 })
+
+// Editing the Input box also makes the old trace out of date; F5 runs from here too
+stdinEl.addEventListener('input', () => { if (trace) clearTrace() })
+stdinEl.addEventListener('keydown', (e) => {
+  if (e.key === 'F5' || (e.ctrlKey && e.key === 'Enter')) {
+    e.preventDefault()
+    run()
+  }
+})
+
 code.addEventListener('scroll', () => { gutter.scrollTop = code.scrollTop; positionHighlight() })
 code.addEventListener('keyup', updatePos)
 code.addEventListener('click', updatePos)
@@ -573,4 +595,5 @@ code.addEventListener('keydown', (e) => {
 
 updateGutter()
 updatePos()
+updateInputVisibility()
 startWorker()

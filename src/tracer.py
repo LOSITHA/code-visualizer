@@ -40,12 +40,6 @@ class Out:
         return False
 
 
-def no_input(prompt=""):
-    """input() cannot pause a traced program, so explain it instead of hanging."""
-    raise RuntimeError("input() is not supported in this visualizer - "
-                       "put the values in variables instead")
-
-
 def snap(v, depth=0, seen=()):
     """Turn any Python value into plain data that JSON (and our drawing code) understands."""
     t = type(v)
@@ -116,10 +110,26 @@ def frame_vars(frame):
     return out
 
 
-def run_traced(source, max_steps=2000):
-    """Run `source` and return JSON: every step, the printed output and any error."""
+def run_traced(source, max_steps=2000, stdin_text=""):
+    """Run `source` and return JSON: every step, the printed output and any error.
+    stdin_text is what the student typed in the Input box (one value per line)."""
     steps = []
     out = Out()
+    stdin = io.StringIO(stdin_text or "")
+
+    def fake_input(prompt=""):
+        """Stands in for input(): reads the next line of the Input box."""
+        sys.stdout.write(str(prompt))
+        line = stdin.readline()
+        if line == "":
+            raise EOFError("the program asked for more input than the Input box "
+                           "contains - add another line to it")
+        value = line[:-1] if line.endswith("\n") else line
+        if value.endswith("\r"):
+            value = value[:-1]
+        sys.stdout.write(value + "\n")  # show what was "typed", like a real console
+        return value
+
     linecache.cache[FILENAME] = (len(source), None, source.splitlines(True), FILENAME)
 
     def build_frames(frame):
@@ -166,15 +176,16 @@ def run_traced(source, max_steps=2000):
 
     error = None
     truncated = False
-    old_out, old_err = sys.stdout, sys.stderr
+    old_out, old_err, old_in = sys.stdout, sys.stderr, sys.stdin
     sys.stdout = sys.stderr = out
+    sys.stdin = stdin
     try:
         try:
             compiled = compile(source, FILENAME, "exec")
         except SyntaxError as e:
             error = "".join(traceback.format_exception_only(type(e), e)).rstrip()
         else:
-            ns = {"__name__": "__main__", "input": no_input}
+            ns = {"__name__": "__main__", "input": fake_input}
             sys.settrace(tracer)
             try:
                 exec(compiled, ns)
@@ -191,7 +202,7 @@ def run_traced(source, max_steps=2000):
             finally:
                 sys.settrace(None)
     finally:
-        sys.stdout, sys.stderr = old_out, old_err
+        sys.stdout, sys.stderr, sys.stdin = old_out, old_err, old_in
 
     return json.dumps({"steps": steps, "output": "".join(out.parts),
                        "error": error, "truncated": truncated})

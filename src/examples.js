@@ -91,4 +91,29 @@ for i in range(2, 8):
     fib.append(fib[i - 1] + fib[i - 2])
 print(fib)`,
   },
+  {
+    name: 'Input: add two numbers',
+    stdin: `Asha
+5
+7`,
+    code: `name = input("Your name: ")
+a = int(input("First number: "))
+b = int(input("Second number: "))
+total = a + b
+print("Hello,", name)
+print("Sum =", total)`,
+  },
+  {
+    name: 'Input: total of N numbers',
+    stdin: `3
+10
+20
+30`,
+    code: `n = int(input("How many numbers? "))
+total = 0
+for i in range(n):
+    value = int(input("Number " + str(i + 1) + ": "))
+    total = total + value
+print("Total =", total)`,
+  },
 ]

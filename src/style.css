@@ -498,3 +498,38 @@ body {
 }
 #stop:hover { background: var(--cream); }
 #stop[hidden] { display: none; }
+
+/* ---------- Phase 5b: Input box under the editor ---------- */
+
+.inputbox {
+  display: flex;
+  flex-direction: column;
+  background: var(--cream);
+  border-top: 2px solid var(--lav);
+}
+.inputbox[hidden] { display: none; }
+.inputbar {
+  padding: 5px 14px 3px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--plum);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+.inputbar span { font-weight: 500; text-transform: none; letter-spacing: 0; opacity: 0.8; }
+#stdin {
+  height: 96px;
+  min-height: 48px;
+  margin: 0 12px 10px;
+  padding: 8px 10px;
+  resize: vertical;
+  border: 1.5px solid var(--lav);
+  border-radius: 8px;
+  outline: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: Consolas, 'Courier New', monospace;
+  font-size: 14px;
+  line-height: 1.5;
+}
+#stdin:focus { border-color: var(--plum); }
