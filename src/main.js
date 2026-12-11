@@ -15,6 +15,7 @@ const stopBtn = $('stop')
 const examplesSel = $('examples')
 const inputBox = $('inputbox')
 const stdinEl = $('stdin')
+const hintEl = $('hint')
 const output = $('output')
 const viz = $('viz')
 const prevBtn = $('prev')
@@ -57,6 +58,16 @@ function updateGutter() {
 function updatePos() {
   const before = code.value.slice(0, code.selectionStart).split('\n')
   pos.textContent = 'Ln ' + before.length + ', Col ' + before[before.length - 1].length
+}
+
+// The "Hint" box under the Output: a plain-English tip about an error
+function setHint(text) {
+  hintEl.innerHTML = ''
+  if (text) {
+    hintEl.appendChild(el('strong', '', 'Hint'))
+    hintEl.appendChild(document.createTextNode(text))
+  }
+  hintEl.hidden = !text
 }
 
 // Show the Input box only when the program asks for input
@@ -149,7 +160,7 @@ function stopRun(message) {
 function renderValue(v) {
   if (v.t === 'list' || v.t === 'tuple' || v.t === 'set' || v.t === 'deque') return renderSeq(v)
   if (v.t === 'dict') return renderDict(v)
-  if (v.t === 'obj') return isLinkedNode(v) ? renderLinked(v) : renderObj(v)
+  if (v.t === 'obj') return isTreeNode(v) ? renderTree(v) : isLinkedNode(v) ? renderLinked(v) : renderObj(v)
   let text = v.v
   if (v.t === 'str') text = "'" + v.v + "'"
   if (v.t === 'func') text = 'function ' + v.v
@@ -368,6 +379,84 @@ function renderLinked(v) {
   return wrap
 }
 
+// ---------- Binary trees ----------
+
+// A node with both a "left" and a "right" field is drawn as a binary tree
+function treeIndexes(v) {
+  const li = v.fields.findIndex(([n]) => /^(left|lchild|left_child|leftchild)$/i.test(n))
+  const ri = v.fields.findIndex(([n]) => /^(right|rchild|right_child|rightchild)$/i.test(n))
+  return li >= 0 && ri >= 0 ? { li, ri } : null
+}
+function isTreeNode(v) {
+  return v.t === 'obj' && treeIndexes(v) !== null
+}
+
+// The text shown inside a node: its first plain data field (key, val, data, ...)
+function treeLabel(v, idx) {
+  const field = v.fields.find(([, val], i) => i !== idx.li && i !== idx.ri && val.t !== 'obj') ||
+    v.fields.find((f, i) => i !== idx.li && i !== idx.ri)
+  if (!field) return '?'
+  const val = field[1]
+  return val.t === 'str' ? val.v : shortText(val)
+}
+
+// Give every node a column (in-order position) and a row (its depth)
+function layoutTree(root) {
+  const nodes = []
+  let counter = 0
+  function walk(v, depth) {
+    const idx = treeIndexes(v)
+    const node = { v, idx, depth, x: 0, kids: [] }
+    nodes.push(node)
+    const left = v.fields[idx.li][1]
+    const right = v.fields[idx.ri][1]
+    if (isTreeNode(left)) node.kids.push(walk(left, depth + 1))
+    node.x = counter++
+    if (isTreeNode(right)) node.kids.push(walk(right, depth + 1))
+    return node
+  }
+  walk(root, 0)
+  return { nodes, columns: counter }
+}
+
+function svgEl(tag, attrs) {
+  const e = document.createElementNS('http://www.w3.org/2000/svg', tag)
+  for (const k in attrs) e.setAttribute(k, attrs[k])
+  return e
+}
+
+function renderTree(v) {
+  const { nodes, columns } = layoutTree(v)
+  const DX = 44, DY = 50, R = 17, PAD = 24
+  const maxDepth = Math.max(...nodes.map((n) => n.depth))
+  const width = (columns - 1) * DX + PAD * 2
+  const height = maxDepth * DY + PAD * 2
+  const at = (n) => [PAD + n.x * DX, PAD + n.depth * DY]
+
+  const svg = svgEl('svg', { class: 'treesvg', width: width, height: height, viewBox: '0 0 ' + width + ' ' + height })
+  nodes.forEach((n) => n.kids.forEach((k) => {
+    const [x1, y1] = at(n)
+    const [x2, y2] = at(k)
+    svg.appendChild(svgEl('line', { x1: x1, y1: y1, x2: x2, y2: y2 }))
+  }))
+  nodes.forEach((n) => {
+    const [x, y] = at(n)
+    let label = String(treeLabel(n.v, n.idx))
+    if (label.length > 6) label = label.slice(0, 5) + '..'
+    const g = svgEl('g', { class: 'tnode' })
+    g.appendChild(svgEl('circle', { cx: x, cy: y, r: R }))
+    const text = svgEl('text', { x: x, y: y, 'font-size': label.length <= 2 ? 14 : label.length <= 4 ? 11 : 9 })
+    text.textContent = label
+    g.appendChild(text)
+    svg.appendChild(g)
+  })
+
+  const wrap = el('div', 'tree')
+  wrap.appendChild(el('div', 'kind', v.cls + ' - binary tree'))
+  wrap.appendChild(svg)
+  return wrap
+}
+
 // ---------- Showing one step ----------
 
 function fullOutput() {
@@ -438,6 +527,7 @@ function showStep(i) {
 
   if (step.event === 'end') { hlLine = 0; positionHighlight() } else highlightLine(step.line)
   output.textContent = last ? fullOutput() : trace.output.slice(0, step.out)
+  setHint(last ? trace.hint : '')  // the tip appears together with the error
   renderFrames(stepIdx)
 }
 
@@ -479,6 +569,7 @@ function clearTrace() {
   slider.value = 0
   stepLabel.textContent = 'No steps yet'
   viz.innerHTML = ''
+  setHint('')
 }
 
 // ---------- Running the program ----------
@@ -511,6 +602,7 @@ function finishRun(json) {
 
   if (trace.steps.length === 0 || (trace.steps.length === 1 && trace.steps[0].event === 'end')) {
     output.textContent = fullOutput()
+    setHint(trace.hint)
     viz.innerHTML = '<div class="viz-note">Nothing to visualize.</div>'
     trace = null
     return

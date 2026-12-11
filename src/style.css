@@ -533,3 +533,42 @@ body {
   line-height: 1.5;
 }
 #stdin:focus { border-color: var(--plum); }
+
+
+/* ---------- Phase 6: hint box and binary trees ---------- */
+
+.hint {
+  padding: 10px 14px;
+  max-height: 45%;
+  overflow: auto;
+  background: var(--cream);
+  color: var(--ink);
+  border-top: 3px solid var(--lav);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.hint[hidden] { display: none; }
+.hint strong {
+  margin-right: 8px;
+  color: var(--plum);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.tree { display: inline-block; max-width: 100%; overflow-x: auto; }
+.treesvg { display: block; }
+.treesvg line { stroke: var(--plum); stroke-width: 2; }
+.treesvg circle { fill: var(--cream); stroke: var(--plum); stroke-width: 2; }
+.treesvg text {
+  fill: var(--ink);
+  font-family: Consolas, 'Courier New', monospace;
+  font-weight: 700;
+  text-anchor: middle;
+  dominant-baseline: central;
+}
+.tnode { animation: fadein 0.35s ease-out; }
+@keyframes fadein {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}

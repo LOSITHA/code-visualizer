@@ -40,6 +40,28 @@ while cur:
     cur = cur.next`,
   },
   {
+    name: 'Binary search tree',
+    code: `class Node:
+    def __init__(self, key):
+        self.key = key
+        self.left = None
+        self.right = None
+
+def insert(root, key):
+    if root is None:
+        return Node(key)
+    if key < root.key:
+        root.left = insert(root.left, key)
+    else:
+        root.right = insert(root.right, key)
+    return root
+
+root = None
+for k in [50, 30, 70, 20, 40]:
+    root = insert(root, k)
+print("tree built")`,
+  },
+  {
     name: 'Recursion: factorial',
     code: `def factorial(n):
     if n <= 1:
@@ -90,6 +112,12 @@ print(counts)`,
 for i in range(2, 8):
     fib.append(fib[i - 1] + fib[i - 2])
 print(fib)`,
+  },
+  {
+    name: 'Error: list index out of range',
+    code: `scores = [90, 85, 70]
+for i in range(4):
+    print(scores[i])`,
   },
   {
     name: 'Input: add two numbers',
