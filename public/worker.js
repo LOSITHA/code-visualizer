@@ -4,15 +4,18 @@
 import { loadPyodide } from 'https://cdn.jsdelivr.net/pyodide/v314.0.8/full/pyodide.mjs'
 
 let pyodide = null
+let analyzer = null  // the Big-O analyzer lives in its own Python namespace
 
 self.onmessage = async (event) => {
   const msg = event.data
 
   if (msg.type === 'init') {
-    // Load Python and define run_traced() from tracer.py
+    // Load Python, then define run_traced() (tracer.py) and the Big-O analyzer (analyzer.py)
     try {
       pyodide = await loadPyodide()
       pyodide.runPython(msg.tracer)
+      analyzer = pyodide.globals.get('dict')()
+      pyodide.runPython(msg.analyzer, { globals: analyzer })
       const version = pyodide.runPython('import sys; sys.version.split()[0]')
       self.postMessage({ type: 'ready', version: version })
     } catch (err) {
@@ -25,6 +28,22 @@ self.onmessage = async (event) => {
       self.postMessage({ type: 'result', result: result })
     } catch (err) {
       self.postMessage({ type: 'error', phase: 'run', message: String(err) })
+    }
+  } else if (msg.type === 'functions') {
+    // Which functions in the code can the Big-O analyzer test?
+    try {
+      const result = analyzer.get('list_functions')(msg.code)
+      self.postMessage({ type: 'functions', result: result })
+    } catch (err) {
+      self.postMessage({ type: 'error', phase: 'functions', message: String(err) })
+    }
+  } else if (msg.type === 'analyze') {
+    // Measure how the work of one function grows with the size of its input
+    try {
+      const result = analyzer.get('analyze')(msg.code, msg.name, msg.kind, msg.extra, msg.needsTwo)
+      self.postMessage({ type: 'analysis', result: result })
+    } catch (err) {
+      self.postMessage({ type: 'error', phase: 'analyze', message: String(err) })
     }
   }
 }

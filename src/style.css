@@ -572,3 +572,109 @@ body {
   from { opacity: 0; }
   to { opacity: 1; }
 }
+
+/* ---------- Phase 7: Big-O speed analysis ---------- */
+
+.menubar { align-items: center; }
+.menubtn {
+  margin-left: auto;
+  background: var(--plum);
+  color: var(--cream);
+  border: 0;
+  border-radius: 12px;
+  padding: 3px 12px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.menubtn:hover:not(:disabled) { background: var(--ink); }
+.menubtn:disabled { opacity: 0.45; cursor: default; }
+
+.speeddlg {
+  width: min(680px, 94vw);
+  max-height: 90vh;
+  padding: 0;
+  border: 0;
+  border-radius: 14px;
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: 0 20px 60px rgba(58, 37, 64, 0.5);
+  overflow: hidden;
+}
+.speeddlg[open] { display: flex; flex-direction: column; }
+.speeddlg::backdrop { background: rgba(58, 37, 64, 0.5); }
+.speedhead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 16px;
+  background: var(--plum);
+  color: var(--cream);
+}
+.speedtitle { font-weight: 700; font-size: 15px; }
+.speedtitle span { font-weight: 500; opacity: 0.8; }
+.speedclose {
+  background: var(--sage);
+  color: var(--plum);
+  border: 0;
+  border-radius: 8px;
+  padding: 4px 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.speedbody { padding: 14px 18px 18px; overflow: auto; }
+.speedmsg { margin: 6px 0 10px; font-size: 14px; color: var(--plum); line-height: 1.45; }
+.speedform { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 14px; margin-bottom: 8px; }
+.speedform label { display: flex; flex-direction: column; gap: 3px; font-size: 11px; font-weight: 700; color: var(--plum); text-transform: uppercase; letter-spacing: 0.04em; }
+.speedform select {
+  background: var(--cream);
+  color: var(--ink);
+  border: 1.5px solid var(--lav);
+  border-radius: 8px;
+  padding: 6px 8px;
+  font-size: 13px;
+  text-transform: none;
+  letter-spacing: 0;
+  max-width: 260px;
+}
+.speedform[hidden], .speedform label[hidden], .speedresult[hidden], .speedmsg[hidden] { display: none; }
+#speed-go {
+  background: var(--plum);
+  color: var(--cream);
+  border: 0;
+  border-radius: 8px;
+  padding: 8px 20px;
+  font-weight: 700;
+  cursor: pointer;
+}
+#speed-go:disabled { opacity: 0.5; cursor: default; }
+
+.speedresult { border-top: 2px solid var(--lav); margin-top: 10px; padding-top: 12px; }
+.verdict { display: flex; align-items: center; gap: 16px; }
+.bigo { font-size: 40px; font-weight: 800; color: var(--plum); font-family: Consolas, 'Courier New', monospace; }
+.bigo-name { font-size: 18px; font-weight: 700; text-transform: capitalize; }
+.verdict-side { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
+.conf { font-size: 11px; font-weight: 700; padding: 2px 10px; border-radius: 10px; text-transform: uppercase; letter-spacing: 0.04em; }
+.conf-high { background: var(--sage); color: var(--ink); }
+.conf-medium { background: var(--cream); color: var(--ink); border: 1.5px solid var(--lav); }
+.conf-low { background: var(--lav); color: var(--ink); }
+.growth { margin: 8px 0 4px; font-size: 15px; font-weight: 600; }
+.measured, .fact, .forecast { margin: 4px 0; font-size: 13px; line-height: 1.45; }
+.fact { color: var(--plum); font-weight: 600; }
+.forecast { background: var(--cream); padding: 8px 12px; border-radius: 8px; }
+.warn { margin: 8px 0; padding: 8px 12px; border-radius: 8px; background: var(--lav); font-size: 13px; line-height: 1.45; }
+.note { margin: 6px 0; font-size: 12px; color: var(--plum); opacity: 0.85; line-height: 1.45; }
+
+.speedchart { width: 100%; height: auto; margin-top: 8px; background: var(--paper); }
+.speedchart .grid { stroke: var(--sage); stroke-width: 1; }
+.speedchart .tick { fill: var(--plum); font-size: 11px; font-family: Consolas, 'Courier New', monospace; }
+.speedchart .axis { fill: var(--plum); font-size: 11px; font-weight: 700; }
+.speedchart .dataline { fill: none; stroke: var(--plum); stroke-width: 2.5; }
+.speedchart .fitline { fill: none; stroke: var(--lav); stroke-width: 2.5; stroke-dasharray: 6 5; }
+.speedchart .dot { fill: var(--cream); stroke: var(--plum); stroke-width: 2.5; }
+.legend { display: flex; gap: 18px; font-size: 12px; font-weight: 600; color: var(--plum); margin: 2px 0 6px 58px; }
+.legend span::before { content: ''; display: inline-block; width: 22px; height: 0; margin-right: 6px; vertical-align: middle; border-top: 3px solid var(--plum); }
+.legend .lg-fit::before { border-top: 3px dashed var(--lav); }
+.speedtable { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.cellrow { display: flex; gap: 6px; padding: 2px 8px; background: var(--cream); border-radius: 6px; font-family: Consolas, 'Courier New', monospace; font-size: 11px; }
+.cellrow .cn { color: var(--plum); font-weight: 700; }

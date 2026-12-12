@@ -1,5 +1,6 @@
 import './style.css'
 import tracerSource from './tracer.py?raw'
+import analyzerSource from './analyzer.py?raw'
 import { EXAMPLES } from './examples.js'
 
 const MAX_STEPS = 2000        // a program that runs more than this many lines is stopped
@@ -16,6 +17,13 @@ const examplesSel = $('examples')
 const inputBox = $('inputbox')
 const stdinEl = $('stdin')
 const hintEl = $('hint')
+const analyzeBtn = $('analyze')
+const speedDlg = $('speed-dialog')
+const sp = {
+  msg: $('speed-msg'), form: $('speed-form'), func: $('speed-func'), kind: $('speed-kind'),
+  extraWrap: $('speed-extra-wrap'), extra: $('speed-extra'), go: $('speed-go'),
+  status: $('speed-status'), result: $('speed-result'), close: $('speed-close'),
+}
 const output = $('output')
 const viz = $('viz')
 const prevBtn = $('prev')
@@ -31,6 +39,8 @@ let runTimer = null  // stops programs that run too long
 let runSource = ''   // the code that was sent to the worker
 let runStdin = ''    // the Input box text that was sent with it
 let restartNote = '' // message to keep on screen while Python restarts
+let analysisPending = false  // true while the Big-O analyzer is measuring
+let speedFunctions = []      // functions the analyzer can test
 let trace = null     // { steps, output, error, truncated } from tracer.py
 let stepIdx = 0      // which step is on screen
 let timer = null     // playback timer
@@ -107,6 +117,7 @@ function setState(next) {
   runBtn.disabled = next !== 'idle'
   runBtn.textContent = next === 'loading' ? 'Loading...' : next === 'running' ? 'Running...' : 'Run (F5)'
   stopBtn.hidden = next !== 'running'
+  analyzeBtn.disabled = next !== 'idle'
 }
 
 // Python runs in a separate thread (public/worker.js), so a slow program
@@ -120,7 +131,7 @@ function startWorker() {
     output.textContent = 'Could not load Python. Check your internet connection and refresh.\n\n' + (e.message || '')
     runBtn.textContent = 'Unavailable'
   }
-  worker.postMessage({ type: 'init', tracer: tracerSource })
+  worker.postMessage({ type: 'init', tracer: tracerSource, analyzer: analyzerSource })
 }
 
 function handleWorkerMessage(msg) {
@@ -132,11 +143,25 @@ function handleWorkerMessage(msg) {
     restartNote = ''
   } else if (msg.type === 'result') {
     finishRun(msg.result)
+  } else if (msg.type === 'functions') {
+    showFunctions(JSON.parse(msg.result))
+  } else if (msg.type === 'analysis') {
+    clearTimeout(runTimer)
+    analysisPending = false
+    setState('idle')
+    showAnalysis(JSON.parse(msg.result))
   } else if (msg.type === 'error') {
     clearTimeout(runTimer)
     if (msg.phase === 'init') {
       output.textContent = 'Could not load Python.\n\n' + msg.message
       runBtn.textContent = 'Unavailable'
+    } else if (msg.phase === 'analyze' || msg.phase === 'functions') {
+      analysisPending = false
+      setState('idle')
+      sp.go.disabled = false
+      sp.msg.hidden = false
+      sp.msg.textContent = 'The analysis failed: ' + msg.message
+      sp.status.hidden = true
     } else {
       output.textContent = 'Internal error: ' + msg.message
       setState('idle')
@@ -147,6 +172,8 @@ function handleWorkerMessage(msg) {
 // Stop the program: end the worker thread and start a fresh one
 function stopRun(message) {
   clearTimeout(runTimer)
+  analysisPending = false
+  if (speedDlg.open) speedDlg.close()
   worker.terminate()
   restartNote = message
   output.textContent = message + '\n\nRestarting Python...'
@@ -614,9 +641,221 @@ function finishRun(json) {
   play()  // start the animation automatically
 }
 
+// ---------- Speed analysis (Big-O) ----------
+
+// Pick a sensible input type from the name of the function's first parameter
+function guessKind(param) {
+  const p = param.toLowerCase()
+  if (/^(s|st|str|text|word|string|sentence|txt|name)$/.test(p)) return 'string'
+  if (/^(arr|array|nums|lst|list|items|data|a|numbers|values|seq|xs|l|elements|lis|alist)$/.test(p)) return 'list'
+  return 'int'
+}
+
+function openSpeed() {
+  if (state !== 'idle') return
+  sp.result.hidden = true
+  sp.result.innerHTML = ''
+  sp.form.hidden = true
+  sp.status.hidden = true
+  sp.msg.hidden = false
+  sp.msg.textContent = 'Looking for functions in your code...'
+  speedDlg.showModal()
+  worker.postMessage({ type: 'functions', code: code.value })
+}
+
+// The worker told us which functions can be analysed
+function showFunctions(r) {
+  if (!r.ok) { sp.msg.textContent = r.message; return }
+  speedFunctions = r.functions.filter((f) => f.usable)
+  if (speedFunctions.length === 0) {
+    sp.msg.textContent = 'There is no function to analyse yet. Write a function that takes one or two ' +
+      'inputs, for example  def bubble_sort(nums):  - or pick one of the "Big-O" examples.'
+    return
+  }
+  sp.msg.hidden = true
+  sp.func.innerHTML = ''
+  speedFunctions.forEach((f, i) => {
+    const o = document.createElement('option')
+    o.value = String(i)
+    o.textContent = f.name + '(' + f.params.slice(0, f.required).join(', ') + ')'
+    sp.func.appendChild(o)
+  })
+  sp.form.hidden = false
+  applyDefaults()
+}
+
+// Choose the most likely input types for the selected function
+function applyDefaults() {
+  const f = speedFunctions[Number(sp.func.value)]
+  sp.kind.value = /binary|bsearch|bisect/i.test(f.name) ? 'sorted' : guessKind(f.params[0])
+  const two = f.required === 2
+  sp.extraWrap.hidden = !two
+  if (two) {
+    sp.extra.value = /^(target|key|x|value|val|item|find|search|needle|elem|element)$/i.test(f.params[1]) ? 'missing' : 'n'
+  }
+}
+
+function startAnalysis() {
+  if (state !== 'idle') return
+  const f = speedFunctions[Number(sp.func.value)]
+  const two = f.required === 2
+  analysisPending = true
+  setState('running')
+  sp.go.disabled = true
+  sp.result.hidden = true
+  sp.status.hidden = false
+  sp.status.textContent = 'Measuring ' + f.name + ' with bigger and bigger inputs... (a few seconds)'
+  runTimer = setTimeout(() => stopRun('[The speed analysis was stopped: it took too long]'), 30000)
+  worker.postMessage({
+    type: 'analyze', code: code.value, name: f.name, kind: sp.kind.value,
+    extra: two ? sp.extra.value : null, needsTwo: two,
+  })
+}
+
+// Big numbers in words people can read
+function fmtBig(x) {
+  if (x >= 1e15) return x.toExponential(1).replace('e+', ' x 10^')
+  return Math.round(x).toLocaleString('en-US')
+}
+function fmtShort(v) {
+  if (v >= 1e6) return (v / 1e6).toFixed(1) + 'M'
+  if (v >= 1e3) return (v / 1e3).toFixed(v >= 1e4 ? 0 : 1) + 'k'
+  return String(Math.round(v))
+}
+
+const GROWTH_TEXT = {
+  '1': 'The work stays the same however big the input gets.',
+  log: 'Doubling the input adds only a tiny bit of extra work.',
+  sqrt: 'Making the input 4 times bigger only doubles the work.',
+  n: 'Doubling the input roughly doubles the work.',
+  nlogn: 'Doubling the input makes the work a little more than double.',
+  n2: 'Doubling the input makes the work about 4 times bigger.',
+  n3: 'Doubling the input makes the work about 8 times bigger.',
+  steep: 'The work shoots up extremely fast as the input grows.',
+  exp: 'Every extra +1 on n multiplies the work. It becomes impossible even for modest inputs.',
+}
+
+// A line chart: measured steps (solid) and the fitted curve (dashed)
+function drawChart(points, fit) {
+  const W = 560, H = 240, L = 58, R = 16, T = 14, B = 40
+  const maxN = Math.max(...points.map((p) => p[0]))
+  const maxY = Math.max(1, ...points.map((p) => p[1]), ...fit.map((p) => p[1]))
+  const sx = (n) => L + (n / maxN) * (W - L - R)
+  const sy = (y) => T + (1 - y / maxY) * (H - T - B)
+  const svg = svgEl('svg', { class: 'speedchart', viewBox: '0 0 ' + W + ' ' + H })
+
+  for (let i = 0; i <= 4; i++) {
+    const v = (maxY * i) / 4
+    svg.appendChild(svgEl('line', { class: 'grid', x1: L, y1: sy(v), x2: W - R, y2: sy(v) }))
+    const t = svgEl('text', { class: 'tick', x: L - 8, y: sy(v), 'text-anchor': 'end' })
+    t.textContent = fmtShort(v)
+    svg.appendChild(t)
+  }
+  for (let i = 0; i <= 2; i++) {
+    const n = (maxN * i) / 2
+    const t = svgEl('text', { class: 'tick', x: sx(n), y: H - B + 16, 'text-anchor': 'middle' })
+    t.textContent = String(Math.round(n))
+    svg.appendChild(t)
+  }
+  const xl = svgEl('text', { class: 'axis', x: (L + W - R) / 2, y: H - 6, 'text-anchor': 'middle' })
+  xl.textContent = 'input size n'
+  svg.appendChild(xl)
+  const yl = svgEl('text', { class: 'axis', x: 14, y: (T + H - B) / 2, 'text-anchor': 'middle',
+    transform: 'rotate(-90 14 ' + (T + H - B) / 2 + ')' })
+  yl.textContent = 'lines run'
+  svg.appendChild(yl)
+
+  const pts = (arr) => arr.map((p) => sx(p[0]) + ',' + sy(p[1])).join(' ')
+  svg.appendChild(svgEl('polyline', { class: 'fitline', points: pts(fit) }))
+  svg.appendChild(svgEl('polyline', { class: 'dataline', points: pts(points) }))
+  points.forEach((p) => svg.appendChild(svgEl('circle', { class: 'dot', cx: sx(p[0]), cy: sy(p[1]), r: 4 })))
+  return svg
+}
+
+function showAnalysis(r) {
+  sp.go.disabled = false
+  sp.status.hidden = true
+  const box = sp.result
+  box.innerHTML = ''
+  box.hidden = false
+
+  if (!r.ok) {
+    box.appendChild(el('p', 'speedmsg', r.message))
+    return
+  }
+  const m = r.model
+
+  // 1. the verdict
+  const verdict = el('div', 'verdict')
+  verdict.appendChild(el('div', 'bigo', m.label))
+  const side = el('div', 'verdict-side')
+  side.appendChild(el('div', 'bigo-name', m.name))
+  side.appendChild(el('span', 'conf conf-' + r.confidence, r.confidence + ' confidence'))
+  verdict.appendChild(side)
+  box.appendChild(verdict)
+
+  let sentence = GROWTH_TEXT[m.id] || ''
+  if (m.id === 'exp' && m.base) sentence += ' Here the work grows about x' + m.base.toFixed(1) + ' for every extra +1 on n.'
+  box.appendChild(el('p', 'growth', sentence))
+
+  const kindText = sp.kind.selectedOptions[0].textContent
+  const f = speedFunctions[Number(sp.func.value)]
+  box.appendChild(el('p', 'measured', 'Measured ' + f.name + ' with ' + kindText +
+    (f.required === 2 ? ', and ' + sp.extra.selectedOptions[0].textContent : '') + '.'))
+
+  // 2. a real measurement of doubling
+  if (r.doubling.length > 0) {
+    const d = r.doubling[r.doubling.length - 1]
+    box.appendChild(el('p', 'fact', 'Real measurement: when n went from ' + d.from + ' to ' + d.to +
+      ', the work went from ' + fmtBig(d.a) + ' to ' + fmtBig(d.b) + ' lines (x' + d.ratio.toFixed(1) + ').'))
+  }
+
+  // 3. the chart
+  box.appendChild(drawChart(r.points, r.fit))
+  const legend = el('div', 'legend')
+  legend.appendChild(el('span', 'lg-data', 'measured'))
+  legend.appendChild(el('span', 'lg-fit', m.label + ' curve'))
+  box.appendChild(legend)
+
+  // 4. what it means for big inputs
+  const fc = r.forecast.map((x) => 'n = ' + x[0].toLocaleString('en-US') + ' needs about ' + fmtBig(x[1]) + ' lines')
+  box.appendChild(el('p', 'forecast', 'Looking ahead: ' + fc.join('; ') + '.'))
+
+  // 5. warnings
+  if (r.confidence === 'low') {
+    box.appendChild(el('p', 'warn', 'Low confidence: the counts do not follow one smooth pattern. The function may ' +
+      'behave differently for special values (for example prime numbers), so treat this as a rough guess.'))
+  }
+  if (r.note) box.appendChild(el('p', 'note', r.note))
+  box.appendChild(el('p', 'note', 'How it works: your function is run with inputs of growing size n and the lines of ' +
+    'your own code that run are counted. Built-in functions such as sorted() or sum() count as one line, so they ' +
+    'can look faster than they really are.'))
+
+  // 6. the raw numbers
+  const table = el('div', 'speedtable')
+  r.points.forEach((p) => {
+    const cell = el('div', 'cellrow')
+    cell.appendChild(el('span', 'cn', 'n=' + p[0]))
+    cell.appendChild(el('span', 'cs', fmtBig(p[1])))
+    table.appendChild(cell)
+  })
+  box.appendChild(table)
+}
+
 // ---------- Events ----------
 
 runBtn.addEventListener('click', run)
+analyzeBtn.addEventListener('click', openSpeed)
+sp.func.addEventListener('change', applyDefaults)
+sp.go.addEventListener('click', startAnalysis)
+sp.close.addEventListener('click', () => speedDlg.close())
+// Closing the window while it is measuring cancels the measuring
+speedDlg.addEventListener('close', () => {
+  if (analysisPending) {
+    analysisPending = false
+    stopRun('[The speed analysis was cancelled]')
+  }
+})
 stopBtn.addEventListener('click', () => stopRun('[Stopped by you]'))
 
 // Fill the Examples menu and load the chosen program into the editor

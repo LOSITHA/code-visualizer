@@ -21,6 +21,7 @@
         <div class="menubar">
           <span>File</span><span>Edit</span><span>Format</span>
           <span>Run</span><span>Options</span><span>Help</span>
+          <button id="analyze" class="menubtn" title="Measure how the work of a function grows with its input" disabled>Analyze speed (Big-O)</button>
         </div>
         <div class="editor-body">
           <div id="linehl" class="linehl"></div>
@@ -69,6 +70,38 @@
       </div>
 
     </div>
+    <dialog id="speed-dialog" class="speeddlg">
+      <div class="speedhead">
+        <div class="speedtitle">Speed analysis <span>(Big-O)</span></div>
+        <button id="speed-close" class="speedclose">Close</button>
+      </div>
+      <div class="speedbody">
+        <p id="speed-msg" class="speedmsg">Looking for functions in your code...</p>
+        <div id="speed-form" class="speedform" hidden>
+          <label>Function <select id="speed-func"></select></label>
+          <label>Give it
+            <select id="speed-kind">
+              <option value="int">a number n</option>
+              <option value="list">a list of n random numbers</option>
+              <option value="sorted">a list of n numbers, already sorted</option>
+              <option value="reversed">a list of n numbers, in reverse order</option>
+              <option value="string">a string of n letters</option>
+            </select>
+          </label>
+          <label id="speed-extra-wrap" hidden>and as second value
+            <select id="speed-extra">
+              <option value="missing">a value that is not in the list (worst case for searching)</option>
+              <option value="n">the number n</option>
+              <option value="last">the last item of the list</option>
+            </select>
+          </label>
+          <button id="speed-go">Analyze</button>
+        </div>
+        <p id="speed-status" class="speedmsg" hidden></p>
+        <div id="speed-result" class="speedresult" hidden></div>
+      </div>
+    </dialog>
+
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>

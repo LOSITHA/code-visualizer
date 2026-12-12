@@ -114,6 +114,68 @@ for i in range(2, 8):
 print(fib)`,
   },
   {
+    name: 'Big-O: bubble sort',
+    code: `def bubble_sort(nums):
+    n = len(nums)
+    for i in range(n):
+        for j in range(n - i - 1):
+            if nums[j] > nums[j + 1]:
+                nums[j], nums[j + 1] = nums[j + 1], nums[j]
+    return nums
+
+print(bubble_sort([5, 2, 4, 1]))`,
+  },
+  {
+    name: 'Big-O: binary search',
+    code: `def binary_search(items, target):
+    low = 0
+    high = len(items) - 1
+    while low <= high:
+        mid = (low + high) // 2
+        if items[mid] == target:
+            return mid
+        elif items[mid] < target:
+            low = mid + 1
+        else:
+            high = mid - 1
+    return -1
+
+print(binary_search([2, 5, 8, 12, 16, 23], 12))`,
+  },
+  {
+    name: 'Big-O: recursive Fibonacci',
+    code: `def fib(n):
+    if n <= 1:
+        return n
+    return fib(n - 1) + fib(n - 2)
+
+print(fib(6))`,
+  },
+  {
+    name: 'Big-O: merge sort',
+    code: `def merge_sort(items):
+    if len(items) <= 1:
+        return items
+    mid = len(items) // 2
+    left = merge_sort(items[:mid])
+    right = merge_sort(items[mid:])
+    result = []
+    i = 0
+    j = 0
+    while i < len(left) and j < len(right):
+        if left[i] <= right[j]:
+            result.append(left[i])
+            i += 1
+        else:
+            result.append(right[j])
+            j += 1
+    result.extend(left[i:])
+    result.extend(right[j:])
+    return result
+
+print(merge_sort([5, 2, 4, 1, 3]))`,
+  },
+  {
     name: 'Error: list index out of range',
     code: `scores = [90, 85, 70]
 for i in range(4):
