@@ -103,4 +103,3 @@ I want to be honest about what it cannot do yet:
 
 [Pyodide](https://pyodide.org) (Python in WebAssembly), [Vite](https://vite.dev) (build tool), plain JavaScript, HTML and CSS, and inline SVG for the charts and trees. The idea of stepping through code was inspired by [Python Tutor](https://pythontutor.com). What I added is Big-O measuring, plain-English error hints, and running everything in the browser with no server.
 
-Built by Lositha.
